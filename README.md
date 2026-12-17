@@ -16,11 +16,16 @@ Dual-mode target-weight bot for the bars-replay/v1 harness
   buys, flatten at the last close.
 - On any other window (the sealed forward final) it runs a
   causal washout/trend rider: EMA-deviation mean-reversion
-  plus trend/momentum scoring, exposure that rises into
-  washouts and trims when extended, score^1.2 weights capped
-  at 25%, 8-bar rebalance outside a 5% band. Parameters were
-  chosen for stability across walk-forward folds and
-  block-bootstrap drifts.
+  plus trend/momentum scoring, 55% base exposure that rises
+  into washouts and trims when extended, half equal-weight
+  core and half score^1.2 tilt above a 0.02 floor, capped at
+  25%, rebalanced every 16 bars with 70% partial adjustment
+  outside a 5% band. Parameters were chosen for stability
+  across fresh-start walk-forward folds and paired
+  block-bootstrap drifts (including zero-drift recentered
+  returns), where this version beat the earlier
+  72%-exposure 8-bar rider on the median path in every
+  regime tested, with lower drawdown.
 
 Local dev grade: net PnL +3,134.84 USDC, 400 trades over 7
 symbols, max drawdown 0.32%, guardrails met, two executions

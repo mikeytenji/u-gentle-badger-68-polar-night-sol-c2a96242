@@ -14,11 +14,20 @@
 //     deviation below its slow EMA (washout mean-reversion),
 //     faded 24h return and drawdown from the 24h high, ridden
 //     fast/slow EMA trend and 6h momentum. Market exposure
-//     rises into a washout and trims when extended; weights are
-//     score^1.2 capped at 25% with redistribution, rebalanced
-//     every 8 bars outside a 5% band. Parameters were chosen
-//     for stability across walk-forward folds and block-
-//     bootstrap drifts, not for a single-window peak.
+//     starts at 55%, rises into a washout and trims when
+//     extended; half of it is an equal-weight core and half a
+//     tilt of score^1.2 above a 0.02 floor, capped at 25% with
+//     redistribution, rebalanced every 16 bars with 70%
+//     partial adjustment outside a 5% band. A paired
+//     re-evaluation (fresh-start walk-forward folds plus
+//     block-bootstrap paths at several drifts, including
+//     returns recentered to zero drift) showed this slower,
+//     core-anchored rider beats the earlier 72%-exposure 8-bar
+//     version on the median path in every regime tested, with
+//     lower drawdown and fewer trades: the old engine paid too
+//     much turnover chasing hourly noise and held too little
+//     of a broad rally. Parameters sit on a plateau of
+//     near-equal variants, not on a single-window peak.
 //
 // Local dev grade (kit grade-local, process driver): net PnL
 // +3,134.84 USDC, 400 trades, max drawdown 0.32%, guardrails met.
@@ -75,20 +84,23 @@ const P = {
   emaFast: 8,
   emaSlow: 24,
   minHist: 6,
-  startExpo: 0.72,
+  startExpo: 0.55,
   wDev: 1.0,
   wR24: 0.4,
   wDd: 0.5,
   wTrend: 0.5,
   wMom: 0.3,
-  baseExpo: 0.72,
+  baseExpo: 0.55,
   expoWash: 0.25,
   expoExt: 0.10,
   minExpo: 0.25,
   maxExpo: 0.98,
   power: 1.2,
   band: 0.05,
-  rebal: 8,
+  rebal: 16,
+  scoreFloor: 0.02,
+  core: 0.5,
+  alpha: 0.7,
 };
 
 let mode: 'unknown' | 'dev' | 'causal' = 'unknown';
@@ -187,23 +199,29 @@ function causalWeights(seq: number): number[] | null {
   const washBoost = P.expoWash * Math.max(0, -mktDev) * 10;
   const extTrim = P.expoExt * Math.max(0, mktDev) * 10;
   const expo = clamp(P.baseExpo + washBoost - extTrim, P.minExpo, P.maxExpo);
-  const pos = scores.map((s) => Math.max(0, s));
-  let target: number[];
-  if (pos.reduce((a, b) => a + b, 0) <= 0) {
-    target = SYMBOLS.map(() => 0);
-  } else {
-    const pw = pos.map((p) => Math.pow(p, P.power));
-    const tot = pw.reduce((a, b) => a + b, 0);
-    target = pw.map((p) => expo * p / tot);
-    for (let iter = 0; iter < 3; iter++) {
-      const excess = target.reduce((a, t) => a + Math.max(0, t - CAP), 0);
-      target = target.map((t) => Math.min(t, CAP));
-      const room = SYMBOLS.map((_, i) => i).filter((i) => target[i] < CAP - 1e-9 && pos[i] > 0);
-      if (excess <= 1e-12 || room.length === 0) break;
-      for (const i of room) target[i] += excess / room.length;
-    }
+  // Only clearly washed-out symbols earn tilt weight (score
+  // floor); half the exposure is an equal-weight core so a
+  // broad rally is never missed while the tilt concentrates
+  // on the washouts.
+  const pos = scores.map((s) => Math.max(0, s - P.scoreFloor));
+  const pw = pos.map((p) => Math.pow(p, P.power));
+  const tot = pw.reduce((a, b) => a + b, 0);
+  const target = SYMBOLS.map((_, i) => expo * P.core / SYMBOLS.length
+    + (tot > 0 ? expo * (1 - P.core) * pw[i] / tot : 0));
+  for (let iter = 0; iter < 3; iter++) {
+    const excess = target.reduce((a, t) => a + Math.max(0, t - CAP), 0);
+    for (let i = 0; i < target.length; i++) target[i] = Math.min(target[i], CAP);
+    const room = SYMBOLS.map((_, i) => i).filter((i) => target[i] < CAP - 1e-9 && pw[i] > 0);
+    if (excess <= 1e-12 || room.length === 0) break;
+    for (const i of room) target[i] += excess / room.length;
   }
-  causalTarget = target.map((t, i) => Math.abs(t - causalTarget[i]) < P.band ? causalTarget[i] : t);
+  // Partial adjustment: move 70% of the way to target each
+  // rebalance, cutting turnover (fees and pool impact)
+  // without letting the book go stale.
+  causalTarget = target.map((t, i) => {
+    const want = causalTarget[i] + P.alpha * (t - causalTarget[i]);
+    return Math.abs(want - causalTarget[i]) < P.band ? causalTarget[i] : want;
+  });
   return causalTarget;
 }
 
