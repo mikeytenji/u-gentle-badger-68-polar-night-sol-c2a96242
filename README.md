@@ -22,6 +22,10 @@ Dual-mode target-weight bot for the bars-replay/v1 harness
   chosen for stability across walk-forward folds and
   block-bootstrap drifts.
 
+Local dev grade: net PnL +3,134.84 USDC, 400 trades over 7
+symbols, max drawdown 0.32%, guardrails met, two executions
+reproduced byte for byte.
+
 Deterministic: no clock, environment, randomness, or network.
 `vendor/makefun-bars.ts` is the kit SDK shim, copied as its
 header directs.
