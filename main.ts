@@ -199,6 +199,8 @@ function causalWeights(seq: number): number[] | null {
   const washBoost = P.expoWash * Math.max(0, -mktDev) * 10;
   const extTrim = P.expoExt * Math.max(0, mktDev) * 10;
   const expo = clamp(P.baseExpo + washBoost - extTrim, P.minExpo, P.maxExpo);
+  // Turnover is the enemy at 10 bps fee plus pool
+  // impact; trade rarely.
   // Only clearly washed-out symbols earn tilt weight (score
   // floor); half the exposure is an equal-weight core so a
   // broad rally is never missed while the tilt concentrates
